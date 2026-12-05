@@ -1,0 +1,53 @@
+name: Build DMG
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  dmg:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Find the project
+        run: |
+          zip="$(find . -maxdepth 2 -name 'LANSpeed*.zip' | head -n 1)"
+          if [ -z "$(find . -name project.yml -not -path './.git/*')" ] && [ -n "$zip" ]; then
+            unzip -q "$zip" -d unpacked -x '__MACOSX/*'
+          fi
+          file="$(find . -name project.yml -not -path './.git/*' -not -path '*/__MACOSX/*' | head -n 1)"
+          if [ -z "$file" ]; then
+            echo "::error::project.yml not found. Upload the contents of LANSpeed.zip to the repository."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$file")" >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build the DMG
+        run: |
+          set -o pipefail
+          cd "$PROJECT_DIR"
+          xcodegen generate
+          bash scripts/build_dmg.sh 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -n 60 || echo "No compiler errors found. Open the failed step above."
+
+      - name: Save the DMG
+        uses: actions/upload-artifact@v7
+        with:
+          name: LANSpeed-DMG
+          path: ${{ env.PROJECT_DIR }}/dist/LANSpeed.dmg
+          if-no-files-found: error
+
+      - name: Save the build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
