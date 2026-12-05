@@ -152,6 +152,13 @@ actor NetworkEngine {
             // Fail fast with a clear message if nothing is listening.
             let check = NWByteStream.tcp(endpoint)
             try await check.open()
+            // Same address at both ends means the traffic never leaves this Mac.
+            if case .hostPort(let here, _)? = check.connection.currentPath?.localEndpoint,
+               case .hostPort(let there, _)? = check.connection.currentPath?.remoteEndpoint,
+               here == there {
+                check.close()
+                throw StreamError.failed("That address is this Mac. Pick another device, or scan the QR code with a phone.")
+            }
             check.close()
             prober = UDPProber(endpoint)
             report.probeMethod = "UDP echo"
